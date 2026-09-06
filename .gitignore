@@ -1,0 +1,6 @@
+# This is a UPM package, not a Unity project: no Library/, Temp/ or Logs/ exist here.
+# Local captures from the operator's own Neovim config are never committed.
+Tests/Editor/Fixtures/*.local.*
+.remember/
+.DS_Store
+*.swp
