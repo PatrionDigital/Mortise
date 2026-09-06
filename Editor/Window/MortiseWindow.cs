@@ -10,6 +10,7 @@ namespace PatrionDigital.Mortise.Editor
         private SettingsPanel _settings;
         private Vector2 _settingsScroll;
         private bool _settingsOpen;
+        private bool? _pendingSettingsOpen;
         private SessionState _state;
         private string _status;
 
@@ -54,7 +55,13 @@ namespace PatrionDigital.Mortise.Editor
 
         private void OnGUI()
         {
-            if (Event.current.type == EventType.Layout) { _state = NvimSession.State; _status = NvimSession.Status; }
+            if (Event.current.type == EventType.Layout)
+            {
+                _state = NvimSession.State;
+                _status = NvimSession.Status;
+                _settingsOpen = _pendingSettingsOpen ?? _settingsOpen;
+                _pendingSettingsOpen = null;
+            }
 
             DrawHeader();
             var body = new Rect(0, HeaderHeight, position.width, position.height - HeaderHeight);
@@ -110,7 +117,12 @@ namespace PatrionDigital.Mortise.Editor
                 }
 
                 bool open = GUILayout.Toggle(_settingsOpen, new GUIContent("⚙", "Settings"), EditorStyles.toolbarButton, GUILayout.Width(26));
-                if (open != _settingsOpen) { _settingsOpen = open; MortiseSettings.SettingsOpen = open; }
+                if (open != _settingsOpen)
+                {
+                    MortiseSettings.SettingsOpen = open;
+                    _pendingSettingsOpen = open;
+                    Repaint();
+                }
             }
         }
     }
