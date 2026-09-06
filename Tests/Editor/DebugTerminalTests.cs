@@ -17,5 +17,16 @@ namespace PatrionDigital.Mortise.Tests
             DebugTerminal.OpenStderrTail();
             StringAssert.Contains("tail -n +1 -f", DebugTerminal.LastReport);
         }
+
+        [Test] public void QueuedReportsAllDrainKeepingTheLastAsLastReport()
+        {
+            DebugTerminal.EnqueueForTests("first report", true);
+            DebugTerminal.EnqueueForTests("second report", false);
+
+            int drained = DebugTerminal.DrainForTests();
+
+            Assert.AreEqual(2, drained);
+            Assert.AreEqual("second report", DebugTerminal.LastReport);
+        }
     }
 }
