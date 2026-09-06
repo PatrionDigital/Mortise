@@ -103,6 +103,33 @@ namespace PatrionDigital.Mortise.Tests
             yield return Until(() => !NvimServer.SpawnedIsAlive(), 5f, "server gone");
             Assert.AreEqual(SessionState.Stopped, NvimSession.State);
         }
+
+        // fix round 1: the reconnect ladder was dead code — any failed retry attempt went
+        // straight to Failed, so the 2s/4s rungs and the give-up-to-Stopped branch were
+        // unreachable. Killing the server proves Disconnected is entered at all (which the
+        // pre-fix code already did too); the bad flag then forces the *automatic retry itself*
+        // to fail, which is the path that was actually broken — pre-fix that would have landed
+        // in Failed, not back in Disconnected for another rung.
+        [UnityTest] public IEnumerator LostConnectionGoesThroughTheReconnectLadderNotFailed()
+        {
+            NvimSession.Ensure(40, 10);
+            yield return Until(() => NvimSession.State == SessionState.Attached, 15f, "attached");
+
+            NvimServer.KillSpawned();             // the live connection dies out from under the session
+            yield return Until(() => NvimSession.State == SessionState.Disconnected, 5f, "disconnected");
+
+            // Make the next automatic retry itself fail (nvim rejects the flag and exits before
+            // ever creating the listen socket — confirmed against real nvim), so the ladder's
+            // failure path runs instead of a same-attempt success masking it.
+            NvimServer.ExtraArgs = "--not-a-real-flag";
+            yield return Until(
+                () => NvimSession.State == SessionState.Disconnected && NvimSession.Status.StartsWith("reconnect attempt"),
+                25f, "a failed retry returned to Disconnected for another rung, not Failed");
+
+            // Let the next retry succeed, proving the ladder recovers rather than only giving up.
+            NvimServer.ExtraArgs = "--clean";
+            yield return Until(() => NvimSession.State == SessionState.Attached, 20f, "re-attached after a failed retry");
+        }
     }
 }
 #endif

@@ -63,7 +63,7 @@ namespace PatrionDigital.Mortise.Editor
             var result = NvimServer.Spawn(nvim, socket);
             if (!result.Started || result.ExitCode != 0)
             {
-                Fail("could not start nvim: " + (result.Started ? result.StdErr : result.LaunchError));
+                FailOrRetry("could not start nvim: " + (result.Started ? result.StdErr : result.LaunchError));
                 return;
             }
             Spawned = true;
@@ -89,14 +89,14 @@ namespace PatrionDigital.Mortise.Editor
                         var client = NvimServer.TryConnect(NvimPaths.Socket);
                         if (client != null) BeginHandshake(client, adopted: false);
                         else if (EditorApplication.timeSinceStartup > s_deadline)
-                            Fail("nvim did not come up within " + StartTimeoutSeconds + "s; see " + NvimPaths.StderrLog);
+                            FailOrRetry("nvim did not come up within " + StartTimeoutSeconds + "s; see " + NvimPaths.StderrLog);
                         break;
                     }
                 case SessionState.Connecting:
                     if (!s_uiAttachSent)
                     {
                         if (s_handshake == null || !s_handshake.IsCompleted) break;
-                        if (s_handshake.IsFaulted) { Fail("handshake failed: " + s_handshake.Exception?.InnerException?.Message); break; }
+                        if (s_handshake.IsFaulted) { FailOrRetry("handshake failed: " + s_handshake.Exception?.InnerException?.Message); break; }
                         BeginAttach((object[])s_handshake.Result);
                         break;
                     }
@@ -105,24 +105,23 @@ namespace PatrionDigital.Mortise.Editor
                     // grid actually has something in it (nvim_ui_attach itself is fire-and-forget,
                     // so its response proves nothing about the redraw that follows it).
                     Drain();
+                    // Drain() can run WrittenHandler synchronously (AssetDatabase.Refresh can
+                    // trigger an immediate domain reload), which calls Detach() and nulls
+                    // s_client — re-check before touching it again rather than assume this
+                    // branch is still live once Drain() returns.
+                    if (s_client == null) break;
+                    if (!s_client.IsConnected) { HandleDisconnect(); break; }
                     if (Grid.Cols > 0 && Grid.Rows > 0)
                     {
                         Set(SessionState.Attached, "attached (channel " + ChannelId + ")");
                         if (s_pendingOpen.HasValue) { var p = s_pendingOpen.Value; s_pendingOpen = null; OpenFile(p.path, p.line, p.col); }
                     }
                     else if (EditorApplication.timeSinceStartup > s_deadline)
-                        Fail("nvim_ui_attach sent but no redraw arrived within " + StartTimeoutSeconds + "s");
+                        FailOrRetry("nvim_ui_attach sent but no redraw arrived within " + StartTimeoutSeconds + "s");
                     break;
                 case SessionState.Attached:
                     Drain();
-                    if (s_client != null && !s_client.IsConnected)
-                    {
-                        LastError = s_client.DisconnectReason;
-                        DisposeClient();
-                        Set(SessionState.Disconnected, "connection lost: " + LastError);
-                        s_reconnects = 0;
-                        s_deadline = EditorApplication.timeSinceStartup + ReconnectDelays[0];
-                    }
+                    if (s_client != null && !s_client.IsConnected) HandleDisconnect();
                     break;
                 case SessionState.Disconnected:
                     if (!s_wantAttached || EditorApplication.timeSinceStartup < s_deadline) break;
@@ -134,13 +133,48 @@ namespace PatrionDigital.Mortise.Editor
             }
         }
 
+        /// <summary>A live connection died (adopted server exited, socket reset, ...). Always
+        /// restarts the reconnect ladder fresh: this is a new problem, not an attempt that
+        /// never got off the ground (that's <see cref="FailOrRetry"/>).</summary>
+        private static void HandleDisconnect()
+        {
+            LastError = s_client.DisconnectReason;
+            DisposeClient();
+            Set(SessionState.Disconnected, "connection lost: " + LastError);
+            s_reconnects = 0;
+            s_deadline = EditorApplication.timeSinceStartup + ReconnectDelays[0];
+        }
+
+        /// <summary>
+        /// An attempt to reach nvim (spawn, the Starting wait, the handshake, or the wait for
+        /// the first redraw) came back empty. The first attempt (<c>s_reconnects == 0</c>)
+        /// still reports <see cref="SessionState.Failed"/>, same as before this existed. Once
+        /// the Disconnected branch above has kicked off an automatic retry
+        /// (<c>s_reconnects &gt; 0</c>), a further failure returns to Disconnected for the next
+        /// rung instead — Failed would otherwise be unreachable-from-retry dead code, since
+        /// every retry either lands here or in Attached (which resets the ladder itself).
+        /// </summary>
+        private static void FailOrRetry(string why)
+        {
+            if (s_reconnects == 0) { Fail(why); return; }
+            LastError = why;
+            DisposeClient();
+            if (s_reconnects < ReconnectDelays.Length)
+            {
+                Set(SessionState.Disconnected, "reconnect attempt " + s_reconnects + " of " + ReconnectDelays.Length + " failed: " + why);
+                s_deadline = EditorApplication.timeSinceStartup + ReconnectDelays[Math.Min(s_reconnects, ReconnectDelays.Length - 1)];
+                return;
+            }
+            Set(SessionState.Stopped, "gave up reconnecting; press Start");
+        }
+
         private static void BeginAttach(object[] apiInfo)
         {
             ChannelId = apiInfo != null && apiInfo.Length > 0 && apiInfo[0] is long c ? c : 0;
             Grid = new NvimGrid();
-            s_client.Request("nvim_ui_attach", RequestedCols, RequestedRows,
-                new Dictionary<string, object> { ["rgb"] = true, ["ext_linegrid"] = true });
-            s_client.Request("nvim_exec_lua", WriteHookLua, new object[] { ChannelId });
+            Fire(s_client.Request("nvim_ui_attach", RequestedCols, RequestedRows,
+                new Dictionary<string, object> { ["rgb"] = true, ["ext_linegrid"] = true }), "nvim_ui_attach");
+            Fire(s_client.Request("nvim_exec_lua", WriteHookLua, new object[] { ChannelId }), "nvim_exec_lua (write hook)");
             s_uiAttachSent = true;
             s_deadline = EditorApplication.timeSinceStartup + StartTimeoutSeconds;
             Set(SessionState.Connecting, "attaching (channel " + ChannelId + ")");
@@ -158,6 +192,7 @@ namespace PatrionDigital.Mortise.Editor
 
         private static void Drain()
         {
+            if (s_client == null) return;
             s_client.Drain((method, args) =>
             {
                 if (method == "redraw") Grid.ApplyRedraw(args);
@@ -175,24 +210,35 @@ namespace PatrionDigital.Mortise.Editor
         internal static Action<string> WrittenHandler = path => { if (!Application.isBatchMode) AssetDatabase.Refresh(); };
         private static void OnWritten(string path) => WrittenHandler?.Invoke(path);
 
+        /// <summary>
+        /// Logs a fire-and-forget request's fault instead of discarding it silently. The
+        /// continuation is unobserved by design (nothing here awaits a worker), so this is the
+        /// only place those errors — a bad Lua string, nvim rejecting a resize — ever surface.
+        /// <c>Debug.LogWarning</c> is thread-safe, so this may run on the pool rather than the
+        /// main thread; it touches nothing but the console.
+        /// </summary>
+        private static void Fire(Task<object> task, string method) =>
+            task.ContinueWith(t => Debug.LogWarning("[Mortise] " + method + ": " + t.Exception?.GetBaseException().Message),
+                TaskContinuationOptions.OnlyOnFaulted);
+
         // ---------- input ----------
 
         internal static void Input(string keys)
         {
             if (State != SessionState.Attached || string.IsNullOrEmpty(keys)) return;
-            s_client.Request("nvim_input", keys);
+            Fire(s_client.Request("nvim_input", keys), "nvim_input");
         }
 
         internal static void InputMouse(string button, string action, string modifier, int row, int col)
         {
             if (State != SessionState.Attached) return;
-            s_client.Request("nvim_input_mouse", button, action, modifier ?? "", 0, row, col);
+            Fire(s_client.Request("nvim_input_mouse", button, action, modifier ?? "", 0, row, col), "nvim_input_mouse");
         }
 
         internal static void Paste(string text)
         {
             if (State != SessionState.Attached || string.IsNullOrEmpty(text)) return;
-            s_client.Request("nvim_paste", text, true, -1);
+            Fire(s_client.Request("nvim_paste", text, true, -1), "nvim_paste");
         }
 
         internal static void TryResize(int cols, int rows)
@@ -201,16 +247,16 @@ namespace PatrionDigital.Mortise.Editor
             RequestedCols = cols; RequestedRows = rows;
             if (State != SessionState.Attached) return;
             if (Grid.Cols == cols && Grid.Rows == rows) return;
-            s_client.Request("nvim_ui_try_resize", cols, rows);
+            Fire(s_client.Request("nvim_ui_try_resize", cols, rows), "nvim_ui_try_resize");
         }
 
         internal static void OpenFile(string path, int line, int column)
         {
             if (State != SessionState.Attached) { s_pendingOpen = (path, line, column); return; }
             int l = Math.Max(1, line), c = Math.Max(1, column);
-            s_client.Request("nvim_exec_lua",
+            Fire(s_client.Request("nvim_exec_lua",
                 "local p, l, c = ...\nvim.cmd('edit ' .. vim.fn.fnameescape(p))\npcall(vim.api.nvim_win_set_cursor, 0, { l, c - 1 })",
-                new object[] { path, l, c });
+                new object[] { path, l, c }), "nvim_exec_lua (open file)");
         }
 
         internal static Task<object> Request(string method, params object[] args) =>
@@ -260,7 +306,7 @@ namespace PatrionDigital.Mortise.Editor
             DisposeClient();
             State = SessionState.Stopped; Status = "reset"; LastError = null; Spawned = false;
             Grid = new NvimGrid(); s_pendingOpen = null; s_wantAttached = false; s_uiAttachSent = false;
-            WritesSeen = 0; LastWrittenPath = null;
+            s_reconnects = 0; WritesSeen = 0; LastWrittenPath = null;
         }
 
         internal static void KillForTests()
