@@ -38,7 +38,8 @@ and process-management code written for this package. 99 EditMode tests, 0 failu
   Debug mode's stderr tail, and an optional Gantry tab that shares the same session as the
   standalone window.
 - Pure msgpack codec (nil, bool, int/uint, float64, str, bin, array, map, ext) with
-  round-trip tests and byte-level fixtures captured from a real `--clean` server.
+  round-trip tests, an inline known-bytes check against a hand-verified encoding, and
+  live-`nvim` tests that exercise the codec over a real `--clean` server's socket.
 - `NvimGrid`, a pure grid model with no Unity references, applying `grid_resize`,
   `grid_clear`, `grid_line`, `grid_scroll`, `grid_cursor_goto`, `hl_attr_define`,
   `default_colors_set`, `mode_info_set`, `mode_change`, `busy_start`/`stop`,

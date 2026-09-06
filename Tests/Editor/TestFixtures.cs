@@ -26,10 +26,6 @@ namespace PatrionDigital.Mortise.Tests
         internal static string PluginPath(string relative) =>
             Path.Combine(PluginRoot(), relative.Replace('/', Path.DirectorySeparatorChar));
 
-        internal static string PathTo(string fixture) => PluginPath("Tests/Editor/Fixtures/" + fixture);
-        internal static string ReadText(string fixture) => File.ReadAllText(PathTo(fixture));
-        internal static byte[] ReadBytes(string fixture) => File.ReadAllBytes(PathTo(fixture));
-
         // Every Editor source with whole-line comments removed, for source-level lint tests.
         internal static IReadOnlyDictionary<string, string> EditorSources()
         {

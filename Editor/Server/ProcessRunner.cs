@@ -24,6 +24,8 @@ namespace PatrionDigital.Mortise.Editor
 
         private static string[] BuildSearchDirs()
         {
+            // Inherited from Gantry's ProcessRunner unmodified (it resolves `claude`, `gh`,
+            // `git`, ...); Mortise only ever asks this class to resolve one name, `nvim`.
             var dirs = new List<string> { "/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin", "/bin" };
 
             // Claude Code's native installer writes to ~/.local/bin, which is on nobody's

@@ -83,6 +83,17 @@ not Cmd+S. This is listed under Known limitations, not worked around.
 - Two attached UIs (the window plus a Terminal UI or a tmux attach) share the smaller grid
   size.
 - Undercurl is drawn as underline; strikethrough is honoured; blend is ignored.
+- The socket name is the project folder's basename only, so two projects with the same
+  basename under different parents share one socket: `~/a/Game` and `~/b/Game` both resolve
+  to `/tmp/nvim-Game.sock`, and whichever opens Mortise second adopts the first's server.
+- A project name with no `[A-Za-z0-9_-]` characters at all (an all-non-ASCII name, for
+  example) collapses to all dashes, so distinct such names can collide on the same socket
+  too.
+- When both Mortise and `com.patriondigital.gantry` are installed in one project and
+  Gantry's own test suite is added to `testables`, Gantry's `EveryTab_Scrolls` lint fails:
+  it walks every registered Gantry tab's source looking for a scroll view and cannot see
+  into Mortise's assembly to find the one `MortiseGantryTab` uses. Not fixable from here —
+  `GantryGUI` and that lint are internal to Gantry; tracked in the Gantry repo.
 
 ## Running the tests
 
