@@ -134,7 +134,8 @@ Requests used in v1: `nvim_get_api_info`, `nvim_ui_attach`, `nvim_ui_try_resize`
 `mortise_written` (below).
 
 **Feasibility risk, spiked first.** `UnixDomainSocketEndPoint` is in .NET Standard 2.1 and
-Mono; it has not been exercised in this Editor. Plan task 1 proves it with a real
+Mono; it has not been exercised in this Editor. The first plan task that touches the socket
+(task 4, after the codec it needs) proves it with a real
 `nvim_get_api_info` round-trip in an EditMode test. If it fails, the fallback is
 `--listen 127.0.0.1:<port>`, which breaks the socket contract with `unitydev`; that outcome
 is raised with the operator before anything else is built on it.
@@ -155,9 +156,9 @@ are counted, not thrown on.
 `flush` sets a dirty flag; the view repaints only when it is set. There is no per-frame
 repaint ticker.
 
-Tests feed the model recorded `redraw` batches from `Tests/Editor/Fixtures/` and assert
-on cell contents. Fixtures are synthetic or captured from `--clean` sessions, never from a
-session with the operator's config, following Gantry's fixture rule.
+Tests feed the model `redraw` batches built in the exact shape the codec decodes and assert
+on cell contents. Anything captured from a real server comes from a `--clean` session, never
+from one with the operator's config, following Gantry's fixture rule.
 
 ### IMGUI rendering through a reusable view
 
@@ -259,6 +260,25 @@ fine and exits 1 when macOS has not yet granted Unity Automation access, which i
 of every machine the first time (Gantry `ClaudeSession.OpenInTerminal`). Failure is reported
 in the window with the command to run by hand.
 
+### The attach link in the header
+
+The window header carries an **attach** button. Clicking it copies one shell line to the
+clipboard:
+
+```
+tmux new-session -A -s 'nvim-<name>' "'<nvim>' --server '/tmp/nvim-<name>.sock' --remote-ui"
+```
+
+Pasted into any terminal on this machine it opens, or with `-A` re-joins, a tmux session
+whose pane is a full terminal UI on the same headless server the window is drawing. It is a
+copy, never an execution: Mortise runs nothing from that button. Local only in v1 — the
+server listens on a Unix socket and nothing about this link changes that.
+
+**Remote access is a deferred enhancement**, recorded in the plan with its constraints
+fixed now: the server never listens on TCP or is forwarded; the remote form is an `ssh -t`
+session that runs this same local command, so `sshd`'s authentication is the only boundary;
+the link is shown only when Remote Login is on, which Mortise reads and never changes.
+
 ### Settings
 
 `EditorPrefs` only, with Gantry's key scheme `PatrionDigital.Mortise.<projectHash>.<scope>.<name>`
@@ -271,6 +291,7 @@ distinguishes unset from empty. v1 keys:
 | `env.nvimPath` | resolved from `PATH` incl. `/opt/homebrew/bin` | The binary; validated by running `--version` (Gantry `ExecutablePathField`) |
 | `ui.debugMode` | false | Spawn the stderr terminal |
 | `ui.fontSize` | 0 (= the borrowed style's size) | Grid font point size |
+| `ui.settingsOpen` | false | Whether the header's settings panel is showing |
 
 Settings are a panel inside the window (a gear in the toolbar), not a `SettingsProvider`
 in Project Settings.
