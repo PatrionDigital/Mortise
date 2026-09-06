@@ -1,3 +1,47 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.0] — 2026-09-06
+
+Initial release. Mortise hosts a headless per-project Neovim and draws it inside a Unity
+Editor window as a real GUI client over Neovim's UI protocol, backed by a msgpack-RPC codec
+and process-management code written for this package. 99 EditMode tests, 0 failures.
+
+### Added
+- **Neovim's UI protocol, not a terminal emulator.** `nvim_ui_attach` and `ext_linegrid`
+  over msgpack-RPC, not a pty and a VT parser. .NET on macOS has no pty API, so the
+  terminal route would need a helper binary or `script(1)` plus a VT parser large enough
+  for a modern TUI; the protocol route needs neither, gets exact 24-bit colours and cursor
+  shapes without re-deriving them from escape codes, and lets a Terminal UI attach
+  *alongside* the window on the same server for debugging, at the cost that two attached
+  UIs share the smaller grid.
+- **Adopt-before-spawn, on the brief's socket contract verbatim.** `/tmp/nvim-<name>.sock`
+  is checked for a live server before anything is spawned, so a Neovim started by hand in
+  a `unitydev` tmux session and one the Editor starts are the same process — whichever
+  comes first, the other attaches. A socket file that does not answer is a crashed
+  server's leftover and is removed rather than trusted to mean the process is alive.
+- **`qa`, not `qa!`, to stop a spawned server.** Unsaved buffers make Neovim refuse to
+  quit; the process stays, the refusal is logged, and the next Editor launch adopts it —
+  the same persistence a tmux user already expects, and the only behaviour that cannot
+  lose an edit.
+- **A minimal `OnGUI` on the code-editor registration.** `MortiseCodeEditor.OnGUI` draws
+  one `HelpBox` sentence and nothing else. This is the exact method whose Settings-window
+  draw call crashed Unity 6 in the `apyra/nvim-unity` package; Mortise's has nothing in it
+  that can throw.
+- **The four process-management files under `Editor/Server/` are copied from Gantry, not
+  referenced.** Gantry keeps them internal, its turn-based session model doesn't fit a
+  long-lived interactive process, and a package dependency for four small files would
+  couple two release cadences. Their doc comments cite the Gantry defects the reasoning
+  came from, so it travels with the code.
+- Window (`Tools → Mortise`), the External Script Editor link ("Mortise (Neovim)"),
+  refresh-on-write via a `BufWritePost` autocmd installed over RPC, the attach link
+  (copies a `tmux new-session -A` one-liner, never executes it), the Terminal UI button,
+  Debug mode's stderr tail, and an optional Gantry tab that shares the same session as the
+  standalone window.
+- Pure msgpack codec (nil, bool, int/uint, float64, str, bin, array, map, ext) with
+  round-trip tests and byte-level fixtures captured from a real `--clean` server.
+- `NvimGrid`, a pure grid model with no Unity references, applying `grid_resize`,
+  `grid_clear`, `grid_line`, `grid_scroll`, `grid_cursor_goto`, `hl_attr_define`,
+  `default_colors_set`, `mode_info_set`, `mode_change`, `busy_start`/`stop`,
+  `mouse_on`/`off`, `set_title` and `flush`, and counting (not throwing on) unknown events.
+- `KeyTranslator` and `MouseTranslator`, pure functions from Unity `Event`s to Neovim key
+  notation and `nvim_input_mouse` calls, table-tested.
