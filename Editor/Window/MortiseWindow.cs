@@ -33,7 +33,7 @@ namespace PatrionDigital.Mortise.Editor
             var w = Open();
             w.Focus();
             NvimSession.Ensure(w._view?.LastSize.cols ?? 80, w._view?.LastSize.rows ?? 24);
-            NvimSession.OpenFile(path, line, column);
+            if (!string.IsNullOrEmpty(path)) NvimSession.OpenFile(path, line, column);
         }
 
         private void OnEnable()
