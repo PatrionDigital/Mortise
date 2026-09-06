@@ -27,7 +27,6 @@ namespace PatrionDigital.Mortise.Tests
         [Test] public void StartScriptReallyDetachesAndRecordsALivePid()
         {
             string dir = TestFixtures.NewTempDir("mortise-start");
-            string sock = Path.Combine(dir, "s.sock");
             string pidFile = Path.Combine(dir, "nvim.pid");
             try
             {
