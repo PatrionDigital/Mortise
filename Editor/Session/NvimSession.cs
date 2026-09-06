@@ -67,6 +67,7 @@ namespace PatrionDigital.Mortise.Editor
                 return;
             }
             Spawned = true;
+            if (MortiseSettings.DebugMode) DebugTerminal.OpenStderrTail();
             Set(SessionState.Starting, "starting nvim");
             s_deadline = EditorApplication.timeSinceStartup + StartTimeoutSeconds;
         }
