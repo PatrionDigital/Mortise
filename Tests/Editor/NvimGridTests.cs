@@ -92,6 +92,19 @@ namespace PatrionDigital.Mortise.Tests
             Assert.AreEqual("111", Row(g, 2));
         }
 
+        [Test] public void ScrollWithInvertedRegionIsIgnored()
+        {
+            var g = Sized(3, 4);
+            for (long r = 0; r < 4; r++)
+                g.ApplyRedraw(new object[] { E("grid_line", C(1L, r, 0L, new object[] { Cell(r.ToString(), 1, 3) }, false)) });
+            // left (3) > right (0) after clamping to Cols=3: an inverted region, not a real scroll.
+            Assert.DoesNotThrow(() => g.ApplyRedraw(new object[] { E("grid_scroll", C(1L, 0L, 4L, 3L, 0L, 1L, 0L)) }));
+            Assert.AreEqual("000", Row(g, 0));
+            Assert.AreEqual("111", Row(g, 1));
+            Assert.AreEqual("222", Row(g, 2));
+            Assert.AreEqual("333", Row(g, 3));
+        }
+
         [Test] public void ClearBlanksEverything()
         {
             var g = Sized(2, 1);

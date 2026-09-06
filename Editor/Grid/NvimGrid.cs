@@ -134,6 +134,7 @@ namespace PatrionDigital.Mortise.Editor
         {
             top = Math.Max(0, top); bot = Math.Min(Rows, bot);
             left = Math.Max(0, left); right = Math.Min(Cols, right);
+            if (bot <= top || right <= left) return;
             if (rows > 0)
             {
                 for (int r = top; r < bot - rows; r++) CopyRow(r + rows, r, left, right);
