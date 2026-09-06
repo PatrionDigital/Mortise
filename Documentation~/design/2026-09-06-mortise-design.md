@@ -2,7 +2,7 @@
 
 **Date:** 2026-09-06
 **Written as:** Mortise (first design; the package has had no other name)
-**Status:** **Shipped** in PR #1 (2026-09-06), 0 → 99 tests. Built as designed, with the
+**Status:** **Shipped** in PR #1 (2026-09-06), 0 → 101 tests. Built as designed, with the
 changes the build forced — see "What the build changed" at the end.
 **Supersedes:** the shell-script bridge described in the handoff brief this design was
 written from (an empty `~/.local/bin/unity-nvim.sh` and an unadded `unitydev` shell

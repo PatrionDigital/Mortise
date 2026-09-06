@@ -4,7 +4,7 @@
 
 Initial release. Mortise hosts a headless per-project Neovim and draws it inside a Unity
 Editor window as a real GUI client over Neovim's UI protocol, backed by a msgpack-RPC codec
-and process-management code written for this package. 99 EditMode tests, 0 failures.
+and process-management code written for this package. 101 EditMode tests, 0 failures.
 
 ### Added
 - **Neovim's UI protocol, not a terminal emulator.** `nvim_ui_attach` and `ext_linegrid`
