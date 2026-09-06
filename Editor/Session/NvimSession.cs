@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
@@ -35,6 +36,7 @@ namespace PatrionDigital.Mortise.Editor
         private static (string path, int line, int col)? s_pendingOpen;
         private static bool s_wantAttached;
         private static bool s_uiAttachSent;
+        private static int s_lastSentCols = -1, s_lastSentRows = -1;
 
         [InitializeOnLoadMethod]
         private static void Boot()
@@ -49,6 +51,12 @@ namespace PatrionDigital.Mortise.Editor
         {
             if (cols > 0 && rows > 0) { RequestedCols = cols; RequestedRows = rows; }
             s_wantAttached = true;
+            // A manual retry after a give-up (Stopped) or a hard failure (Failed) starts the
+            // reconnect ladder fresh. Nothing else resets the counter once FailOrRetry has
+            // walked it up (I4), so without this a user pressing Start again after "gave up
+            // reconnecting" would inherit a stale count and could give up again after a single
+            // further failure instead of getting the full ladder.
+            if (State == SessionState.Stopped || State == SessionState.Failed) s_reconnects = 0;
             if (State == SessionState.Attached || State == SessionState.Connecting || State == SessionState.Starting) return;
             Connect();
         }
@@ -60,6 +68,15 @@ namespace PatrionDigital.Mortise.Editor
             if (client != null) { BeginHandshake(client, adopted: true); return; }
 
             string nvim = ProcessRunner.ResolveExecutable("nvim");
+            // Checked here rather than left to Spawn (I3): the start script backgrounds
+            // `/bin/sh` and unconditionally exits 0 whether or not nvim itself was found (see
+            // NvimServer.Spawn's comment), so a missing binary used to surface only as "nvim
+            // did not come up within 15s" after the full Starting-state timeout. Fail at once.
+            if (!File.Exists(nvim))
+            {
+                FailOrRetry("nvim not found on PATH or in the usual prefixes (Homebrew, MacPorts, ~/.local/bin); set its path in Settings.");
+                return;
+            }
             var result = NvimServer.Spawn(nvim, socket);
             if (!result.Started || result.ExitCode != 0)
             {
@@ -76,7 +93,16 @@ namespace PatrionDigital.Mortise.Editor
         {
             s_client = client;
             s_uiAttachSent = false;
-            if (adopted && !NvimServer.SpawnedIsAlive()) Spawned = false;
+            // Re-derived here, not just cleared (C1): Spawned is a static, so a domain reload
+            // zeroes it along with everything else, and every reconnect after the first
+            // recompile arrives through this `adopted` branch — this session's own pid record,
+            // same as any other server it might be adopting — even when Mortise itself started
+            // the process. A one-way clear meant Spawned could never become true again after
+            // the first recompile, so Stop() stopped sending `qa` and the settings panel read
+            // "server was not started by Mortise" for the rest of the Editor session. The pid
+            // record on disk is the truth (same check the Stop button and settings panel use),
+            // so re-read it every time rather than only clearing.
+            if (adopted) Spawned = NvimServer.SpawnedIsAlive();
             Set(SessionState.Connecting, adopted ? "attaching to running nvim" : "attaching");
             s_handshake = client.Request("nvim_get_api_info");
         }
@@ -126,7 +152,13 @@ namespace PatrionDigital.Mortise.Editor
                     break;
                 case SessionState.Disconnected:
                     if (!s_wantAttached || EditorApplication.timeSinceStartup < s_deadline) break;
-                    if (s_reconnects >= ReconnectDelays.Length) { Set(SessionState.Stopped, "gave up reconnecting; press Start"); break; }
+                    // No give-up check here (I4): the only ways into Disconnected are
+                    // HandleDisconnect, which always resets s_reconnects to 0, and FailOrRetry's
+                    // retry branch, which only re-enters Disconnected while s_reconnects is
+                    // still below ReconnectDelays.Length — once it reaches Length, FailOrRetry
+                    // sets Stopped directly instead. So this branch never sees a count at or
+                    // past the limit; a duplicate check here was dead code. FailOrRetry alone
+                    // owns the give-up transition.
                     s_reconnects++;
                     s_deadline = EditorApplication.timeSinceStartup + ReconnectDelays[Math.Min(s_reconnects, ReconnectDelays.Length - 1)];
                     Connect();
@@ -173,6 +205,11 @@ namespace PatrionDigital.Mortise.Editor
         {
             ChannelId = apiInfo != null && apiInfo.Length > 0 && apiInfo[0] is long c ? c : 0;
             Grid = new NvimGrid();
+            // Forgotten here (I2): TryResize's "last sent" size is per-server-connection, not
+            // per-process-lifetime, so a fresh attach has to forget whatever an earlier
+            // connection last sent or an unchanged-looking Layout pass right after reconnecting
+            // would wrongly skip resending the current size to the new channel.
+            s_lastSentCols = -1; s_lastSentRows = -1;
             Fire(s_client.Request("nvim_ui_attach", RequestedCols, RequestedRows,
                 new Dictionary<string, object> { ["rgb"] = true, ["ext_linegrid"] = true }), "nvim_ui_attach");
             Fire(s_client.Request("nvim_exec_lua", WriteHookLua, new object[] { ChannelId }), "nvim_exec_lua (write hook)");
@@ -247,7 +284,12 @@ namespace PatrionDigital.Mortise.Editor
             if (cols <= 0 || rows <= 0) return;
             RequestedCols = cols; RequestedRows = rows;
             if (State != SessionState.Attached) return;
-            if (Grid.Cols == cols && Grid.Rows == rows) return;
+            // Compared against what THIS host last sent, not Grid.Cols/Rows (I2): a second,
+            // smaller UI attached to the same server pins the shared grid to its size, so every
+            // Layout pass from a larger host would see Grid.Cols/Rows stuck below what it just
+            // asked for and re-send nvim_ui_try_resize on every single frame.
+            if (cols == s_lastSentCols && rows == s_lastSentRows) return;
+            s_lastSentCols = cols; s_lastSentRows = rows;
             Fire(s_client.Request("nvim_ui_try_resize", cols, rows), "nvim_ui_try_resize");
         }
 
@@ -269,6 +311,7 @@ namespace PatrionDigital.Mortise.Editor
         internal static void Detach()
         {
             DisposeClient();
+            s_lastSentCols = -1; s_lastSentRows = -1;   // I2: forget what was sent to the channel that's gone
             Set(SessionState.Stopped, "detached");
         }
 
@@ -308,6 +351,7 @@ namespace PatrionDigital.Mortise.Editor
             State = SessionState.Stopped; Status = "reset"; LastError = null; Spawned = false;
             Grid = new NvimGrid(); s_pendingOpen = null; s_wantAttached = false; s_uiAttachSent = false;
             s_reconnects = 0; WritesSeen = 0; LastWrittenPath = null;
+            s_lastSentCols = -1; s_lastSentRows = -1;
         }
 
         internal static void KillForTests()

@@ -1,5 +1,6 @@
 #if UNITY_EDITOR_OSX || UNITY_EDITOR_LINUX
 using System.Collections;
+using System.Diagnostics;
 using System.IO;
 using NUnit.Framework;
 using PatrionDigital.Mortise.Editor;
@@ -102,6 +103,63 @@ namespace PatrionDigital.Mortise.Tests
             NvimSession.Stop();
             yield return Until(() => !NvimServer.SpawnedIsAlive(), 5f, "server gone");
             Assert.AreEqual(SessionState.Stopped, NvimSession.State);
+        }
+
+        // fix round 2 (C1): BeginHandshake only ever cleared Spawned, never set it, so once a
+        // domain reload zeroed the statics, reattaching to the very server this session had
+        // spawned went through the same `adopted` branch as reattaching to anyone else's — and
+        // Spawned could never become true again. Stop() then never sent `qa` and the settings
+        // panel read "server was not started by Mortise" for the rest of the Editor session.
+        // Detach() is the in-process stand-in for what beforeAssemblyReload does; it doesn't
+        // reset the static fields the way an actual reload would, but it exercises the same
+        // adopted-reattach path through BeginHandshake that the reload leaves behind.
+        [UnityTest] public IEnumerator SpawnedSurvivesDetachAndReattach()
+        {
+            NvimSession.Ensure(40, 10);
+            yield return Until(() => NvimSession.State == SessionState.Attached, 15f, "attached");
+            Assert.IsTrue(NvimSession.Spawned);
+
+            NvimSession.Detach();
+            NvimSession.Ensure(40, 10);
+            yield return Until(() => NvimSession.State == SessionState.Attached, 15f, "re-attached");
+            Assert.IsTrue(NvimSession.Spawned, "re-attaching to the server this session spawned must still read Spawned == true");
+        }
+
+        // C1's other half: a server this session did not spawn must never be asked to quit,
+        // however Spawned is computed. Starts an nvim by hand on this test's socket (the way
+        // an operator's tmux session would) before Ensure ever runs, so Ensure's only path is
+        // the adopted one — never NvimServer.Spawn.
+        [UnityTest] public IEnumerator StopSparesAnAdoptedServer()
+        {
+            string socket = NvimPaths.Socket;
+            var adopted = Process.Start(new ProcessStartInfo(NvimHarness.NvimPath,
+                "--clean --headless --listen " + ShellScripts.Quote(socket))
+            {
+                UseShellExecute = false,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            });
+            try
+            {
+                Assert.IsTrue(ShellHarness.WaitUntil(() => File.Exists(socket), 5000), "adopted nvim never created its socket");
+
+                NvimSession.Ensure(40, 10);
+                yield return Until(() => NvimSession.State == SessionState.Attached, 15f, "attached to the adopted server");
+                Assert.IsFalse(NvimSession.Spawned, "this session did not start this process");
+
+                NvimSession.Stop();
+                yield return Until(() => NvimSession.State == SessionState.Stopped, 5f, "Stop() detaches");
+
+                double until = UnityEditor.EditorApplication.timeSinceStartup + 1f;
+                while (UnityEditor.EditorApplication.timeSinceStartup < until) yield return null;
+                Assert.IsTrue(ShellHarness.IsAlive(adopted.Id), "Stop() must not kill a server Mortise adopted rather than spawned");
+            }
+            finally
+            {
+                try { if (!adopted.HasExited) adopted.Kill(); } catch { /* best-effort teardown */ }
+                adopted.Dispose();
+            }
         }
 
         // fix round 1: the reconnect ladder was dead code — any failed retry attempt went

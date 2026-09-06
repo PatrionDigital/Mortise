@@ -39,8 +39,11 @@ namespace PatrionDigital.Mortise.Editor
                 script = script.Replace(" --headless ", " --headless " + ExtraArgs + " ");
             Directory.CreateDirectory(NvimPaths.LibraryDir);
             File.WriteAllText(NvimPaths.StartScript, script);
-            // The script backgrounds nvim and exits, so waiting on it is instantaneous and
-            // gives us its exit code and stderr (a missing binary shows up here).
+            // The script backgrounds nvim with `&` and unconditionally `exit 0`s (ShellScripts.
+            // BuildStartScript), so waiting on it is instantaneous — but a missing nvim binary
+            // does NOT show up in this exit code or stderr; it only shows up later, in
+            // nvim.err or as the Starting-state timeout. NvimSession.Connect checks
+            // File.Exists on the resolved path first for that reason (I3).
             var task = new ProcessRunner().RunAsync("/bin/sh", ShellScripts.Quote(NvimPaths.StartScript), NvimPaths.ProjectRoot, CancellationToken.None);
             return task.Wait(10_000) ? task.Result : ProcessResult.NotStarted("start script did not return");
         }
