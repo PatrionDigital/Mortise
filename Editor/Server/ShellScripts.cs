@@ -15,6 +15,10 @@ namespace PatrionDigital.Mortise.Editor
             return "'" + value.Replace("'", "'\\''") + "'";
         }
 
+        /// <summary>POSIX double-quoting: only `\`, `"`, `$` and backtick are special inside.</summary>
+        internal static string DoubleQuote(string value) =>
+            "\"" + (value ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("$", "\\$").Replace("`", "\\`") + "\"";
+
         internal static string PsFieldOf(string pidWord, string field) =>
             "ps -p " + pidWord + " -o " + field + "= 2>/dev/null";
 
