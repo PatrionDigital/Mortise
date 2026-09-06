@@ -1,0 +1,274 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using UnityEditor;
+using UnityEngine;
+
+namespace PatrionDigital.Mortise.Editor
+{
+    /// <summary>
+    /// The one session per project: a state machine driven from <c>EditorApplication.update</c>,
+    /// which is also the only thread that touches the grid or Unity. Requests are started
+    /// here and their tasks polled here; nothing awaits on a worker.
+    /// </summary>
+    internal static class NvimSession
+    {
+        private const float StartTimeoutSeconds = 15f;
+        private static readonly float[] ReconnectDelays = { 1f, 2f, 4f };
+
+        internal static SessionState State { get; private set; } = SessionState.Stopped;
+        internal static string Status { get; private set; } = "not started";
+        internal static string LastError { get; private set; }
+        internal static NvimGrid Grid { get; private set; } = new NvimGrid();
+        internal static long ChannelId { get; private set; }
+        internal static bool Spawned { get; private set; }
+        internal static int RequestedCols { get; private set; } = 80;
+        internal static int RequestedRows { get; private set; } = 24;
+        internal static int WritesSeen { get; private set; }
+        internal static string LastWrittenPath { get; private set; }
+        internal static event Action Changed;
+
+        private static NvimClient s_client;
+        private static Task<object> s_handshake;
+        private static double s_deadline;
+        private static int s_reconnects;
+        private static (string path, int line, int col)? s_pendingOpen;
+        private static bool s_wantAttached;
+        private static bool s_uiAttachSent;
+
+        [InitializeOnLoadMethod]
+        private static void Boot()
+        {
+            EditorApplication.update -= Update;
+            EditorApplication.update += Update;
+            AssemblyReloadEvents.beforeAssemblyReload += Detach;
+            EditorApplication.quitting += Stop;
+        }
+
+        internal static void Ensure(int cols, int rows)
+        {
+            if (cols > 0 && rows > 0) { RequestedCols = cols; RequestedRows = rows; }
+            s_wantAttached = true;
+            if (State == SessionState.Attached || State == SessionState.Connecting || State == SessionState.Starting) return;
+            Connect();
+        }
+
+        private static void Connect()
+        {
+            string socket = NvimPaths.Socket;
+            var client = NvimServer.TryConnect(socket);
+            if (client != null) { BeginHandshake(client, adopted: true); return; }
+
+            string nvim = ProcessRunner.ResolveExecutable("nvim");
+            var result = NvimServer.Spawn(nvim, socket);
+            if (!result.Started || result.ExitCode != 0)
+            {
+                Fail("could not start nvim: " + (result.Started ? result.StdErr : result.LaunchError));
+                return;
+            }
+            Spawned = true;
+            Set(SessionState.Starting, "starting nvim");
+            s_deadline = EditorApplication.timeSinceStartup + StartTimeoutSeconds;
+        }
+
+        private static void BeginHandshake(NvimClient client, bool adopted)
+        {
+            s_client = client;
+            s_uiAttachSent = false;
+            if (adopted && !NvimServer.SpawnedIsAlive()) Spawned = false;
+            Set(SessionState.Connecting, adopted ? "attaching to running nvim" : "attaching");
+            s_handshake = client.Request("nvim_get_api_info");
+        }
+
+        private static void Update()
+        {
+            switch (State)
+            {
+                case SessionState.Starting:
+                    {
+                        var client = NvimServer.TryConnect(NvimPaths.Socket);
+                        if (client != null) BeginHandshake(client, adopted: false);
+                        else if (EditorApplication.timeSinceStartup > s_deadline)
+                            Fail("nvim did not come up within " + StartTimeoutSeconds + "s; see " + NvimPaths.StderrLog);
+                        break;
+                    }
+                case SessionState.Connecting:
+                    if (!s_uiAttachSent)
+                    {
+                        if (s_handshake == null || !s_handshake.IsCompleted) break;
+                        if (s_handshake.IsFaulted) { Fail("handshake failed: " + s_handshake.Exception?.InnerException?.Message); break; }
+                        BeginAttach((object[])s_handshake.Result);
+                        break;
+                    }
+                    // ui_attach and the write hook are in flight; keep draining until nvim's
+                    // initial redraw resizes the grid, so State only becomes Attached once the
+                    // grid actually has something in it (nvim_ui_attach itself is fire-and-forget,
+                    // so its response proves nothing about the redraw that follows it).
+                    Drain();
+                    if (Grid.Cols > 0 && Grid.Rows > 0)
+                    {
+                        Set(SessionState.Attached, "attached (channel " + ChannelId + ")");
+                        if (s_pendingOpen.HasValue) { var p = s_pendingOpen.Value; s_pendingOpen = null; OpenFile(p.path, p.line, p.col); }
+                    }
+                    else if (EditorApplication.timeSinceStartup > s_deadline)
+                        Fail("nvim_ui_attach sent but no redraw arrived within " + StartTimeoutSeconds + "s");
+                    break;
+                case SessionState.Attached:
+                    Drain();
+                    if (s_client != null && !s_client.IsConnected)
+                    {
+                        LastError = s_client.DisconnectReason;
+                        DisposeClient();
+                        Set(SessionState.Disconnected, "connection lost: " + LastError);
+                        s_reconnects = 0;
+                        s_deadline = EditorApplication.timeSinceStartup + ReconnectDelays[0];
+                    }
+                    break;
+                case SessionState.Disconnected:
+                    if (!s_wantAttached || EditorApplication.timeSinceStartup < s_deadline) break;
+                    if (s_reconnects >= ReconnectDelays.Length) { Set(SessionState.Stopped, "gave up reconnecting; press Start"); break; }
+                    s_reconnects++;
+                    s_deadline = EditorApplication.timeSinceStartup + ReconnectDelays[Math.Min(s_reconnects, ReconnectDelays.Length - 1)];
+                    Connect();
+                    break;
+            }
+        }
+
+        private static void BeginAttach(object[] apiInfo)
+        {
+            ChannelId = apiInfo != null && apiInfo.Length > 0 && apiInfo[0] is long c ? c : 0;
+            Grid = new NvimGrid();
+            s_client.Request("nvim_ui_attach", RequestedCols, RequestedRows,
+                new Dictionary<string, object> { ["rgb"] = true, ["ext_linegrid"] = true });
+            s_client.Request("nvim_exec_lua", WriteHookLua, new object[] { ChannelId });
+            s_uiAttachSent = true;
+            s_deadline = EditorApplication.timeSinceStartup + StartTimeoutSeconds;
+            Set(SessionState.Connecting, "attaching (channel " + ChannelId + ")");
+        }
+
+        // Installed per channel and cleared on every attach, so a server outliving many Editor
+        // sessions does not accumulate hooks for channels that are gone.
+        private const string WriteHookLua =
+            "local chan = ...\n" +
+            "for _, g in ipairs(vim.fn.getcompletion('MortiseChan', 'augroup')) do pcall(vim.api.nvim_del_augroup_by_name, g) end\n" +
+            "local group = vim.api.nvim_create_augroup('MortiseChan' .. chan, { clear = true })\n" +
+            "vim.api.nvim_create_autocmd('BufWritePost', { group = group, callback = function(a)\n" +
+            "  pcall(vim.rpcnotify, chan, 'mortise_written', vim.fn.fnamemodify(a.file, ':p'))\n" +
+            "end })\n";
+
+        private static void Drain()
+        {
+            s_client.Drain((method, args) =>
+            {
+                if (method == "redraw") Grid.ApplyRedraw(args);
+                else if (method == "mortise_written")
+                {
+                    WritesSeen++;
+                    LastWrittenPath = args.Length > 0 ? args[0] as string : null;
+                    OnWritten(LastWrittenPath);
+                }
+            });
+            if (Grid.Dirty) { Grid.ClearDirty(); Changed?.Invoke(); }
+        }
+
+        /// <summary>What saving in any external editor causes: Unity re-imports. Skipped under test (no project).</summary>
+        internal static Action<string> WrittenHandler = path => { if (!Application.isBatchMode) AssetDatabase.Refresh(); };
+        private static void OnWritten(string path) => WrittenHandler?.Invoke(path);
+
+        // ---------- input ----------
+
+        internal static void Input(string keys)
+        {
+            if (State != SessionState.Attached || string.IsNullOrEmpty(keys)) return;
+            s_client.Request("nvim_input", keys);
+        }
+
+        internal static void InputMouse(string button, string action, string modifier, int row, int col)
+        {
+            if (State != SessionState.Attached) return;
+            s_client.Request("nvim_input_mouse", button, action, modifier ?? "", 0, row, col);
+        }
+
+        internal static void Paste(string text)
+        {
+            if (State != SessionState.Attached || string.IsNullOrEmpty(text)) return;
+            s_client.Request("nvim_paste", text, true, -1);
+        }
+
+        internal static void TryResize(int cols, int rows)
+        {
+            if (cols <= 0 || rows <= 0) return;
+            RequestedCols = cols; RequestedRows = rows;
+            if (State != SessionState.Attached) return;
+            if (Grid.Cols == cols && Grid.Rows == rows) return;
+            s_client.Request("nvim_ui_try_resize", cols, rows);
+        }
+
+        internal static void OpenFile(string path, int line, int column)
+        {
+            if (State != SessionState.Attached) { s_pendingOpen = (path, line, column); return; }
+            int l = Math.Max(1, line), c = Math.Max(1, column);
+            s_client.Request("nvim_exec_lua",
+                "local p, l, c = ...\nvim.cmd('edit ' .. vim.fn.fnameescape(p))\npcall(vim.api.nvim_win_set_cursor, 0, { l, c - 1 })",
+                new object[] { path, l, c });
+        }
+
+        internal static Task<object> Request(string method, params object[] args) =>
+            State == SessionState.Attached ? s_client.Request(method, args) : null;
+
+        // ---------- lifecycle ----------
+
+        /// <summary>Closes our UI channel and nothing else; the server keeps running. Called before a domain reload.</summary>
+        internal static void Detach()
+        {
+            DisposeClient();
+            Set(SessionState.Stopped, "detached");
+        }
+
+        /// <summary>Asks a server we spawned to quit (`qa`, so unsaved buffers make it refuse and stay), then detaches.</summary>
+        internal static void Stop()
+        {
+            s_wantAttached = false;
+            if (Spawned && s_client != null && s_client.IsConnected)
+                s_client.Notify("nvim_command", "qa");
+            Detach();
+        }
+
+        private static void Fail(string why)
+        {
+            LastError = why;
+            DisposeClient();
+            Set(SessionState.Failed, why);
+            Debug.LogWarning("[Mortise] " + why);
+        }
+
+        private static void DisposeClient()
+        {
+            s_client?.Dispose();
+            s_client = null;
+            s_handshake = null;
+        }
+
+        private static void Set(SessionState state, string status)
+        {
+            State = state; Status = status;
+            Changed?.Invoke();
+        }
+
+        internal static void ResetForTests()
+        {
+            DisposeClient();
+            State = SessionState.Stopped; Status = "reset"; LastError = null; Spawned = false;
+            Grid = new NvimGrid(); s_pendingOpen = null; s_wantAttached = false; s_uiAttachSent = false;
+            WritesSeen = 0; LastWrittenPath = null;
+        }
+
+        internal static void KillForTests()
+        {
+            if (s_client != null && s_client.IsConnected) s_client.Notify("nvim_command", "qa!");
+            DisposeClient();
+            NvimServer.KillSpawned();
+            ResetForTests();
+        }
+    }
+}
