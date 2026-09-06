@@ -11,12 +11,21 @@ namespace PatrionDigital.Mortise.Editor
     /// </summary>
     internal sealed class MortiseView
     {
+        // Unity delivers Cmd+V/C/X/A as these named ExecuteCommand events, alongside (or
+        // instead of) a KeyDown carrying the same chord. Gating both ValidateCommand and
+        // ExecuteCommand on this one list (I5) is what keeps every other command — Cmd+D,
+        // Frame Selected, anything else Unity might route through here — falling through
+        // un-Used to the rest of Unity instead of being swallowed just because the grid
+        // happens to have focus.
+        private static readonly string[] HandledCommands = { "Paste", "Copy", "Cut", "SelectAll" };
+
         private readonly GridRenderer _renderer = new GridRenderer();
         private readonly Func<int> _pointSize;
         private int _controlId;
         private Rect _gridRect;
         private int _cols, _rows;
         private bool _dragging;
+        private bool _sentInitialSize;
 
         internal MortiseView(Func<int> pointSize) { _pointSize = pointSize; }
 
@@ -35,13 +44,24 @@ namespace PatrionDigital.Mortise.Editor
             {
                 case EventType.Layout:
                     _gridRect = rect;
+                    // Reset once per attach, not once per host lifetime: a fresh attach starts
+                    // at the default 80x24 again and needs its own unconditional first send.
+                    if (NvimSession.State != SessionState.Attached) _sentInitialSize = false;
                     if (_renderer.CellSize.x > 0)
                     {
                         _cols = Mathf.Max(1, Mathf.FloorToInt(rect.width / _renderer.CellSize.x));
                         _rows = Mathf.Max(1, Mathf.FloorToInt(rect.height / _renderer.CellSize.y));
-                        // Only a focused host, or the first host to size an unsized grid, asks for a
-                        // resize: two hosts of different sizes would otherwise fight every frame.
-                        if (HasKeyboardFocus || NvimSession.Grid.Cols == 0) NvimSession.TryResize(_cols, _rows);
+                        // The first Layout pass after an attach sends the computed size
+                        // unconditionally (I1): GUIUtility.keyboardControl is 0 until the view
+                        // is clicked, so gating the very first resize on HasKeyboardFocus left
+                        // the grid at attach's 80x24 default — routinely larger than the window
+                        // — until the user clicked into it. After that one send, only a focused
+                        // host resizes, so two differently-sized hosts don't fight every frame.
+                        if (!_sentInitialSize || HasKeyboardFocus)
+                        {
+                            NvimSession.TryResize(_cols, _rows);
+                            _sentInitialSize = true;
+                        }
                     }
                     break;
 
@@ -84,6 +104,18 @@ namespace PatrionDigital.Mortise.Editor
 
                 case EventType.KeyDown:
                     if (!HasKeyboardFocus) break;
+                    // Cmd+V/C/X/A also arrive as a plain KeyDown (translating to <D-v> etc.),
+                    // as well as through ExecuteCommand's Paste/Copy/Cut/SelectAll below (I5).
+                    // Consuming them here, before translation, and leaving Paste to
+                    // ExecuteCommand alone is what stops nvim_input from being sent twice for
+                    // the same chord. The cost — accepted, not worked around — is that
+                    // <D-v>/<D-c>/<D-x>/<D-a> can never be mapped in nvim: Unity claims them
+                    // first, same family as the menu-shortcut limitation already documented.
+                    if (e.command && (e.keyCode == KeyCode.V || e.keyCode == KeyCode.C || e.keyCode == KeyCode.X || e.keyCode == KeyCode.A))
+                    {
+                        e.Use();
+                        break;
+                    }
                     {
                         string keys = KeyTranslator.Translate(e.keyCode, e.character, e.shift, e.control, e.alt, e.command);
                         if (keys != null) NvimSession.Input(keys);
@@ -92,12 +124,14 @@ namespace PatrionDigital.Mortise.Editor
                     break;
 
                 case EventType.ValidateCommand:
-                    if (HasKeyboardFocus && (e.commandName == "Paste" || e.commandName == "Copy" || e.commandName == "Cut" || e.commandName == "SelectAll"))
-                        e.Use();
+                    if (HasKeyboardFocus && Array.IndexOf(HandledCommands, e.commandName) >= 0) e.Use();
                     break;
 
                 case EventType.ExecuteCommand:
-                    if (!HasKeyboardFocus) break;
+                    // Gated on the same list as ValidateCommand (I5): the previous code called
+                    // e.Use() for every ExecuteCommand while focused, silently swallowing
+                    // whatever else Unity might route through here.
+                    if (!HasKeyboardFocus || Array.IndexOf(HandledCommands, e.commandName) < 0) break;
                     if (e.commandName == "Paste") NvimSession.Paste(EditorGUIUtility.systemCopyBuffer);
                     // Copy/Cut/SelectAll: Neovim's own operators with clipboard=unnamedplus.
                     e.Use();
