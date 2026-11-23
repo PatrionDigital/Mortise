@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.3.0] — 2026-11-23
+## [0.4.0] — 2026-11-23
 
 214 EditMode tests, 0 failures.
 
@@ -17,7 +17,6 @@
   autolinks, bare URLs) and YAML front matter.
 - **Links.** Web and mail links open in the system; a relative link to an existing file
   opens it in Neovim.
-
 - **File tabs.** A strip under the header with a tab per open file. It is a view of
   Neovim's buffer list and stores nothing: `:e`, `:bn` and `:bd` typed in the grid move
   the tabs, a click is `:buffer N`, and × or a middle click is `:bd N` — never forced, so
@@ -36,6 +35,10 @@
 - Images are not drawn: each is a link labelled with its alt text.
 - Inline code is tinted, not monospaced; long code lines wrap; HTML blocks show only
   their text and HTML comments are dropped.
+- All of this is in Mortise's own window (**Tools → Mortise**).
+
+## [0.3.0] — 2026-11-23
+
 ### Removed
 - **The "Mortise" tab inside Gantry's window.** With `com.patriondigital.gantry` installed, Mortise
   used to add a tab to Gantry's window that drew the same Neovim session as Mortise's own
