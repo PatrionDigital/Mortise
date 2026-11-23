@@ -6,7 +6,7 @@ namespace PatrionDigital.Mortise.Editor
 {
     /// <summary>
     /// One host's view of the session: draws the grid into the rect it is given and turns
-    /// the host's events into <c>nvim_input</c>. Both the window and the Gantry tab own one.
+    /// the host's events into <c>nvim_input</c>. The window owns one.
     /// Layout pass snapshots; Repaint pass draws; every other pass is input.
     /// </summary>
     internal sealed class MortiseView

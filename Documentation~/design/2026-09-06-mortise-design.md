@@ -234,6 +234,11 @@ gone.
 
 ### Optional Gantry tab
 
+> **Removed in 0.3.0 (2026-11-23).** The operator, using the two together, preferred Mortise as
+> its own pane of the Editor beside Gantry. The tab, its assembly and its define are gone;
+> what follows is the record of how it was built. Where this document says "the Gantry tab"
+> elsewhere, read "the window" alone.
+
 Gantry discovers tabs by attribute via `TypeCache`, so Mortise can appear inside Gantry's
 window without Gantry knowing it. The tab lives in its own assembly definition,
 `PatrionDigital.Mortise.GantryTab`, which references `PatrionDigital.Gantry.Editor` and

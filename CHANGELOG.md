@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0] — 2026-11-23
+
+### Removed
+- **The "Mortise" tab inside Gantry's window.** With `com.patriondigital.gantry` installed, Mortise
+  used to add a tab to Gantry's window that drew the same Neovim session as Mortise's own
+  window. It is gone: Mortise is its own pane of the Editor (**Tools → Mortise**), to dock
+  beside Gantry or anywhere else. The optional `PatrionDigital.Mortise.GantryTab` assembly and
+  its `MORTISE_HAS_GANTRY` define are removed with it, so Mortise no longer references Gantry
+  at all, and the known limit about Gantry's `EveryTab_Scrolls` lint no longer applies.
+- Nothing else changes. Mortise is still Unity's External Script Editor, so a file opened
+  from Gantry, the Console or the Project window opens in it as before.
+
+A minor: something an installed project could see is removed. Nothing on disk changes.
+
 ## [0.2.0] — 2026-11-23
 
 107 EditMode tests, 0 failures.
