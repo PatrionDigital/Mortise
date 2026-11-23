@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.2.0] — 2026-11-23
+
+107 EditMode tests, 0 failures.
+
+### Added
+- **A File menu in the window header.** New (`:enew`), Save (`:w`), Save All (`:wa`), Close
+  (`:bd`) and Close Others, each shown with the command it runs. They are visual shortcuts
+  and nothing more: no key is remapped, typing the command in the grid works as before,
+  and a click does not change the mode you were in.
+- **Nothing is forced.** No item appends `!`. When Neovim refuses — Close with unsaved
+  changes, Save on a buffer with no file name — its own error appears on its message line.
+- **Close is `:bd`, not `:q`.** Quitting the last window quits the server, and the session
+  the window is drawing with it.
+- The menu is in the standalone window only; the Gantry tab has no header to put it in.
+
 ## [0.1.0] — 2026-09-06
 
 Initial release. Mortise hosts a headless per-project Neovim and draws it inside a Unity

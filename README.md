@@ -39,7 +39,7 @@ In the target project's `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.patriondigital.mortise": "https://github.com/PatrionDigital/Mortise.git#v0.1.0"
+    "com.patriondigital.mortise": "https://github.com/PatrionDigital/Mortise.git#v0.2.0"
   }
 }
 ```
@@ -72,6 +72,10 @@ pressed, so unsaved buffers make it refuse and stay running rather than lose an 
 Cmd+S, Cmd+Z, Cmd+W and the rest of Unity's global menu shortcuts are dispatched before the
 window sees the key, and Mortise does not intercept them. Save inside the window is `:w`,
 not Cmd+S. This is listed under Known limitations, not worked around.
+
+The header's **File** menu offers the same commands by mouse — New (`:enew`), Save (`:w`),
+Save All (`:wa`), Close (`:bd`) and Close Others. Each runs the plain command, never the
+`!` form, so a refusal such as unsaved changes is Neovim's own error in the grid.
 
 ## Known limitations
 

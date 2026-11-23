@@ -302,6 +302,29 @@ namespace PatrionDigital.Mortise.Editor
                 new object[] { path, l, c }), "nvim_exec_lua (open file)");
         }
 
+        // pcall, then echo: an Ex error raised over RPC comes back as an RPC error and never
+        // reaches the message line, so a refused command would look like nothing happened.
+        // The greedy match keeps the innermost E-code when the command was itself Lua and
+        // the error arrives wrapped (E5108: ... Vim(bdelete):E89: ...).
+        private const string CommandLua =
+            "local c = ...\n" +
+            "local ok, err = pcall(vim.cmd, c)\n" +
+            "if not ok then\n" +
+            "  local m = tostring(err)\n" +
+            "  m = m:match('.*(E%d+:[^\\n]*)') or m\n" +
+            "  vim.api.nvim_echo({ { m, 'ErrorMsg' } }, true, {})\n" +
+            "end";
+
+        /// <summary>
+        /// Runs one Ex command (no leading colon) as if typed, without touching the current
+        /// mode. When Neovim refuses it, the error is shown on Neovim's message line.
+        /// </summary>
+        internal static void Command(string ex)
+        {
+            if (State != SessionState.Attached || string.IsNullOrEmpty(ex)) return;
+            Fire(s_client.Request("nvim_exec_lua", CommandLua, new object[] { ex }), "nvim_exec_lua (command)");
+        }
+
         internal static Task<object> Request(string method, params object[] args) =>
             State == SessionState.Attached ? s_client.Request(method, args) : null;
 
