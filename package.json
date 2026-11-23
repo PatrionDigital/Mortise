@@ -1,6 +1,6 @@
 {
   "name": "com.patriondigital.mortise",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "displayName": "Mortise",
   "description": "Neovim inside the Unity Editor. Hosts a headless per-project Neovim as a real GUI client over the UI protocol, forwards keys and mouse to it, and registers as Unity's External Script Editor so scripts and console errors open at the right line in the window.\n\nRequires the `nvim` binary on the machine (Homebrew is found automatically). Editor-only; nothing ships in a build. Debug terminal features are macOS only.",
   "unity": "6000.0",

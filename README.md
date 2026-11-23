@@ -28,9 +28,6 @@ and editor for the project's `.cs` files.
   headless process's stderr, so a broken `init.lua` or a plugin failing at startup is
   visible as it happens. The log is written either way; the settings panel shows its path
   and a Reveal button.
-- **Gantry tab** — when `com.patriondigital.gantry` (≥ 0.3.0) is installed, Mortise adds a
-  "Mortise" tab inside Gantry's window showing the same session as the standalone window,
-  not a second one.
 
 ## Install
 
@@ -39,7 +36,7 @@ In the target project's `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.patriondigital.mortise": "https://github.com/PatrionDigital/Mortise.git#v0.2.0"
+    "com.patriondigital.mortise": "https://github.com/PatrionDigital/Mortise.git#v0.3.0"
   }
 }
 ```
@@ -93,11 +90,6 @@ Save All (`:wa`), Close (`:bd`) and Close Others. Each runs the plain command, n
 - A project name with no `[A-Za-z0-9_-]` characters at all (an all-non-ASCII name, for
   example) collapses to all dashes, so distinct such names can collide on the same socket
   too.
-- When both Mortise and `com.patriondigital.gantry` are installed in one project and
-  Gantry's own test suite is added to `testables`, Gantry's `EveryTab_Scrolls` lint fails:
-  it walks every registered Gantry tab's source looking for a scroll view and cannot see
-  into Mortise's assembly to find the one `MortiseGantryTab` uses. Not fixable from here —
-  `GantryGUI` and that lint are internal to Gantry; tracked in the Gantry repo.
 
 ## Running the tests
 
