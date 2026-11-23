@@ -2,6 +2,26 @@
 
 ## [0.3.0] — 2026-11-23
 
+193 EditMode tests, 0 failures.
+
+### Added
+- **Markdown Preview.** A header toggle, enabled on Markdown buffers, that shows the
+  current buffer rendered in place of the grid — the same window, not a second pane. It is
+  read-only: while it is showing the grid is not drawn, so no key reaches Neovim.
+- **It previews the buffer, not the file.** The text comes from Neovim over RPC, so
+  unsaved edits show. It follows a change of buffer, and turns itself off when the current
+  buffer is not Markdown.
+- **A renderer written for this package** against the GitHub Flavored Markdown spec
+  (0.29-gfm); no parser's code was copied. Headings, emphasis, strikethrough, lists, task
+  items, block quotes, fenced and indented code, tables, rules, links (inline, reference,
+  autolinks, bare URLs) and YAML front matter.
+- **Links.** Web and mail links open in the system; a relative link to an existing file
+  opens it in Neovim.
+
+### Known limits
+- Images are not drawn: each is a link labelled with its alt text.
+- Inline code is tinted, not monospaced; long code lines wrap; HTML blocks show only
+  their text and HTML comments are dropped.
 ### Removed
 - **The "Mortise" tab inside Gantry's window.** With `com.patriondigital.gantry` installed, Mortise
   used to add a tab to Gantry's window that drew the same Neovim session as Mortise's own
