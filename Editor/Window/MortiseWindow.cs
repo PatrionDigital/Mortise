@@ -96,6 +96,7 @@ namespace PatrionDigital.Mortise.Editor
         {
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar, GUILayout.Height(HeaderHeight)))
             {
+                FileMenu.DrawButton(_state == SessionState.Attached);
                 GUILayout.Label(_state + " · " + _status, EditorStyles.miniLabel);
                 GUILayout.FlexibleSpace();
 
