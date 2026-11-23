@@ -28,6 +28,9 @@ and editor for the project's `.cs` files.
   headless process's stderr, so a broken `init.lua` or a plugin failing at startup is
   visible as it happens. The log is written either way; the settings panel shows its path
   and a Reveal button.
+- **File tabs** — a tab per open file under the header, mirroring Neovim's buffer list.
+  Click to switch, × or middle-click to close (`:bd`, never forced); ● marks unsaved.
+- **Mode indicator** — 📜 in Insert mode, 🧭 in Normal mode; click to flip between them.
 - **Markdown Preview** — a header toggle, enabled on Markdown buffers, that shows the
   buffer rendered in place of its source, unsaved edits included. Read-only; toggle it off
   to edit. Images appear as links, and a relative link to another file opens it in Neovim.

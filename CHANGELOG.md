@@ -2,7 +2,7 @@
 
 ## [0.3.0] — 2026-11-23
 
-203 EditMode tests, 0 failures.
+210 EditMode tests, 0 failures.
 
 ### Added
 - **Markdown Preview.** A header toggle, enabled on Markdown buffers, that shows the
@@ -18,6 +18,10 @@
 - **Links.** Web and mail links open in the system; a relative link to an existing file
   opens it in Neovim.
 
+- **File tabs.** A strip under the header with a tab per open file. It is a view of
+  Neovim's buffer list and stores nothing: `:e`, `:bn` and `:bd` typed in the grid move
+  the tabs, a click is `:buffer N`, and × or a middle click is `:bd N` — never forced, so
+  an unsaved file (marked ●) refuses to close. Files sharing a name show their folder.
 - **A mode indicator in the header.** 📜 in Insert mode, 🧭 in Normal mode; a click sends
   the key you would press (`i` or `Esc`) to flip between them. Other modes show their name
   and are not clickable yet.

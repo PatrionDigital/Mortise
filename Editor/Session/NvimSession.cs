@@ -298,7 +298,7 @@ namespace PatrionDigital.Mortise.Editor
             if (State != SessionState.Attached) { s_pendingOpen = (path, line, column); return; }
             int l = Math.Max(1, line), c = Math.Max(1, column);
             Fire(s_client.Request("nvim_exec_lua",
-                "local p, l, c = ...\nvim.cmd('edit ' .. vim.fn.fnameescape(p))\npcall(vim.api.nvim_win_set_cursor, 0, { l, c - 1 })",
+                "local p, l, c = ...\n" + BufferTabs.LeaveTerminalLua + "vim.cmd('edit ' .. vim.fn.fnameescape(p))\npcall(vim.api.nvim_win_set_cursor, 0, { l, c - 1 })",
                 new object[] { path, l, c }), "nvim_exec_lua (open file)");
         }
 
@@ -323,6 +323,13 @@ namespace PatrionDigital.Mortise.Editor
         {
             if (State != SessionState.Attached || string.IsNullOrEmpty(ex)) return;
             Fire(s_client.Request("nvim_exec_lua", CommandLua, new object[] { ex }), "nvim_exec_lua (command)");
+        }
+
+        /// <summary>Runs Lua on the server and forgets it; a failure is a console warning.</summary>
+        internal static void Lua(string code, params object[] args)
+        {
+            if (State != SessionState.Attached) return;
+            Fire(s_client.Request("nvim_exec_lua", code, args ?? new object[0]), "nvim_exec_lua");
         }
 
         internal static Task<object> Request(string method, params object[] args) =>

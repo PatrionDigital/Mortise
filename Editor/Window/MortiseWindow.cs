@@ -17,6 +17,8 @@ namespace PatrionDigital.Mortise.Editor
         private SessionState _state;
         private string _status;
         private string _mode = "normal";
+        private BufferTabs _tabs;
+        private bool _tabsVisible;
         private MarkdownPreview _preview;
         private MarkdownView _markdown;
         // Survives a domain reload with the window; the preview object does not.
@@ -52,6 +54,8 @@ namespace PatrionDigital.Mortise.Editor
             _settings.OnAttach();
             _settingsOpen = MortiseSettings.SettingsOpen;
             NvimSession.Changed += Repaint;
+            _tabs = new BufferTabs();
+            _tabs.Changed += Repaint;
             _preview = new MarkdownPreview();
             _markdown = new MarkdownView(HeaderHeight) { LinkClicked = link => _preview.Open(link) };
             _preview.Set(_previewOn);
@@ -75,7 +79,11 @@ namespace PatrionDigital.Mortise.Editor
         }
 
         // About ten times a second, and only while the window exists.
-        private void OnInspectorUpdate() => _preview?.Poll();
+        private void OnInspectorUpdate()
+        {
+            _preview?.Poll();
+            _tabs?.Poll();
+        }
 
         private void OnPreviewState()
         {
@@ -102,7 +110,18 @@ namespace PatrionDigital.Mortise.Editor
             }
 
             DrawHeader();
-            var body = new Rect(0, HeaderHeight, position.width, position.height - HeaderHeight);
+            if (Event.current.type == EventType.Layout)
+            {
+                _tabsVisible = _state == SessionState.Attached && !_settingsOpen && _tabs.Tabs.Count > 0;
+                _markdown.Root.style.top = HeaderHeight + (_tabsVisible ? BufferTabs.Height : 0f);
+            }
+            float top = HeaderHeight;
+            if (_tabsVisible)
+            {
+                _tabs.Draw(new Rect(0, top, position.width, BufferTabs.Height));
+                top += BufferTabs.Height;
+            }
+            var body = new Rect(0, top, position.width, position.height - top);
 
             if (Event.current.type == EventType.Layout)
             {
