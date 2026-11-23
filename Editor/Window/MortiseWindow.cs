@@ -7,6 +7,8 @@ namespace PatrionDigital.Mortise.Editor
     public class MortiseWindow : EditorWindow
     {
         private const float HeaderHeight = 22f;
+        /// <summary>Shown above the reason when the session has failed outright, not merely stopped.</summary>
+        internal const string FailedFace = "(╯°□°）╯︵ ┻━┻";
         private MortiseView _view;
         private SettingsPanel _settings;
         private Vector2 _settingsScroll;
@@ -14,6 +16,7 @@ namespace PatrionDigital.Mortise.Editor
         private bool? _pendingSettingsOpen;
         private SessionState _state;
         private string _status;
+        private string _mode = "normal";
         private MarkdownPreview _preview;
         private MarkdownView _markdown;
         // Survives a domain reload with the window; the preview object does not.
@@ -93,6 +96,7 @@ namespace PatrionDigital.Mortise.Editor
             {
                 _state = NvimSession.State;
                 _status = NvimSession.Status;
+                _mode = NvimSession.Grid.CurrentMode.Name;
                 _settingsOpen = _pendingSettingsOpen ?? _settingsOpen;
                 _pendingSettingsOpen = null;
             }
@@ -125,6 +129,7 @@ namespace PatrionDigital.Mortise.Editor
             {
                 GUILayout.BeginArea(body);
                 GUILayout.FlexibleSpace();
+                if (_state == SessionState.Failed) GUILayout.Label(FailedFace, EditorStyles.largeLabel);
                 GUILayout.Label(_status, EditorStyles.wordWrappedLabel);
                 if (GUILayout.Button("Start", GUILayout.Width(80))) NvimSession.Ensure(_view.LastSize.cols, _view.LastSize.rows);
                 GUILayout.FlexibleSpace();
@@ -140,6 +145,8 @@ namespace PatrionDigital.Mortise.Editor
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar, GUILayout.Height(HeaderHeight)))
             {
                 FileMenu.DrawButton(_state == SessionState.Attached);
+                // Disabled under the preview: it is read-only, and a mode change nobody can see is a trap.
+                if (_state == SessionState.Attached) ModeIndicator.DrawButton(_mode, !_previewShowing && !_settingsOpen);
                 GUILayout.Label(_state + " · " + _status, EditorStyles.miniLabel);
                 GUILayout.FlexibleSpace();
 

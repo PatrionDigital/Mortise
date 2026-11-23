@@ -2,7 +2,7 @@
 
 ## [0.3.0] — 2026-11-23
 
-193 EditMode tests, 0 failures.
+203 EditMode tests, 0 failures.
 
 ### Added
 - **Markdown Preview.** A header toggle, enabled on Markdown buffers, that shows the
@@ -17,6 +17,11 @@
   autolinks, bare URLs) and YAML front matter.
 - **Links.** Web and mail links open in the system; a relative link to an existing file
   opens it in Neovim.
+
+- **A mode indicator in the header.** 📜 in Insert mode, 🧭 in Normal mode; a click sends
+  the key you would press (`i` or `Esc`) to flip between them. Other modes show their name
+  and are not clickable yet.
+- When the session fails outright, the window says so with `(╯°□°）╯︵ ┻━┻` above the reason.
 
 ### Known limits
 - Images are not drawn: each is a link labelled with its alt text.
