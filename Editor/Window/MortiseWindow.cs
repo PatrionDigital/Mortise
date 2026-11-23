@@ -1,5 +1,6 @@
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace PatrionDigital.Mortise.Editor
 {
@@ -13,6 +14,11 @@ namespace PatrionDigital.Mortise.Editor
         private bool? _pendingSettingsOpen;
         private SessionState _state;
         private string _status;
+        private MarkdownPreview _preview;
+        private MarkdownView _markdown;
+        // Survives a domain reload with the window; the preview object does not.
+        [SerializeField] private bool _previewOn;
+        private bool _previewShowing;
 
         [MenuItem("Tools/Mortise")]
         public static MortiseWindow Open()
@@ -43,6 +49,11 @@ namespace PatrionDigital.Mortise.Editor
             _settings.OnAttach();
             _settingsOpen = MortiseSettings.SettingsOpen;
             NvimSession.Changed += Repaint;
+            _preview = new MarkdownPreview();
+            _markdown = new MarkdownView(HeaderHeight) { LinkClicked = link => _preview.Open(link) };
+            _preview.Set(_previewOn);
+            _preview.StateChanged += OnPreviewState;
+            _preview.TextChanged += OnPreviewText;
             // Windows survive domain reloads; the session does not. This is the reconnect.
             NvimSession.Ensure(_view.LastSize.cols, _view.LastSize.rows);
         }
@@ -51,6 +62,29 @@ namespace PatrionDigital.Mortise.Editor
         {
             NvimSession.Changed -= Repaint;
             _settings.OnDetach();
+        }
+
+        /// <summary>The preview's elements sit over the body; they are shown only while it is on.</summary>
+        private void CreateGUI()
+        {
+            _markdown.Root.style.display = DisplayStyle.None;
+            rootVisualElement.Add(_markdown.Root);
+        }
+
+        // About ten times a second, and only while the window exists.
+        private void OnInspectorUpdate() => _preview?.Poll();
+
+        private void OnPreviewState()
+        {
+            _previewOn = _preview.On;
+            Repaint();
+        }
+
+        private void OnPreviewText(bool otherBuffer)
+        {
+            _markdown.Show(_preview.Text);
+            if (otherBuffer) _markdown.ScrollToTop();
+            Repaint();
         }
 
         private void OnGUI()
@@ -65,6 +99,15 @@ namespace PatrionDigital.Mortise.Editor
 
             DrawHeader();
             var body = new Rect(0, HeaderHeight, position.width, position.height - HeaderHeight);
+
+            if (Event.current.type == EventType.Layout)
+            {
+                // Read-only by construction: while the preview covers the body the grid is
+                // not drawn, so no key or click reaches Neovim.
+                _previewShowing = _preview.On && _preview.Text != null && !_settingsOpen && _state == SessionState.Attached;
+                _markdown.Root.style.display = _previewShowing ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            if (_previewShowing) return;
 
             if (_settingsOpen)
             {
@@ -99,6 +142,14 @@ namespace PatrionDigital.Mortise.Editor
                 FileMenu.DrawButton(_state == SessionState.Attached);
                 GUILayout.Label(_state + " · " + _status, EditorStyles.miniLabel);
                 GUILayout.FlexibleSpace();
+
+                using (new EditorGUI.DisabledScope(_state != SessionState.Attached || !_preview.IsMarkdown))
+                {
+                    bool preview = GUILayout.Toggle(_preview.On,
+                        new GUIContent("Markdown Preview", "Show the current Markdown buffer rendered, in place of its source. Read-only; toggle off to edit."),
+                        EditorStyles.toolbarButton, GUILayout.Width(112));
+                    if (preview != _preview.On) _preview.Set(preview);
+                }
 
                 // The attach link: click copies a tmux one-liner for this server to the clipboard.
                 string nvim = ProcessRunner.ResolveExecutable("nvim");
