@@ -30,6 +30,9 @@ and editor for the project's `.cs` files.
   and a Reveal button.
 - **File tabs** — a tab per open file under the header, mirroring Neovim's buffer list.
   Click to switch, × or middle-click to close (`:bd`, never forced); ● marks unsaved.
+- **Terminal** — a header button that shows or hides a shell in a split at the bottom of
+  the grid (Neovim's `:terminal`; `Ctrl-\ Ctrl-n` leaves Terminal mode). Hiding it keeps
+  the shell running.
 - **Mode indicator** — 📜 in Insert mode, 🧭 in Normal mode; click to flip between them.
 - **Markdown Preview** — a header toggle, enabled on Markdown buffers, that shows the
   buffer rendered in place of its source, unsaved edits included. Read-only; toggle it off

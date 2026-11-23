@@ -2,7 +2,7 @@
 
 ## [0.3.0] — 2026-11-23
 
-210 EditMode tests, 0 failures.
+214 EditMode tests, 0 failures.
 
 ### Added
 - **Markdown Preview.** A header toggle, enabled on Markdown buffers, that shows the
@@ -22,6 +22,11 @@
   Neovim's buffer list and stores nothing: `:e`, `:bn` and `:bd` typed in the grid move
   the tabs, a click is `:buffer N`, and × or a middle click is `:bd N` — never forced, so
   an unsaved file (marked ●) refuses to close. Files sharing a name show their folder.
+- **A Terminal button.** Shows or hides a shell in a split along the bottom of the grid.
+  It is Neovim's own `:terminal`, drawn by the grid like everything else; `Ctrl-\ Ctrl-n`
+  leaves Terminal mode. Hiding it does not end the shell, the same shell comes back, and
+  one that has exited is replaced. It is not a file tab, and opening a file while it is
+  focused leaves it in place.
 - **A mode indicator in the header.** 📜 in Insert mode, 🧭 in Normal mode; a click sends
   the key you would press (`i` or `Esc`) to flip between them. Other modes show their name
   and are not clickable yet.

@@ -29,7 +29,7 @@ namespace PatrionDigital.Mortise.Editor
         public static MortiseWindow Open()
         {
             var w = GetWindow<MortiseWindow>("Mortise");
-            w.minSize = new Vector2(400, 240);
+            w.minSize = new Vector2(520, 240);
             return w;
         }
 
@@ -168,6 +168,13 @@ namespace PatrionDigital.Mortise.Editor
                 if (_state == SessionState.Attached) ModeIndicator.DrawButton(_mode, !_previewShowing && !_settingsOpen);
                 GUILayout.Label(_state + " · " + _status, EditorStyles.miniLabel);
                 GUILayout.FlexibleSpace();
+
+                using (new EditorGUI.DisabledScope(_state != SessionState.Attached || _previewShowing || _settingsOpen))
+                {
+                    if (GUILayout.Button(new GUIContent("Terminal", "Show or hide a shell in a split at the bottom (Neovim's :terminal). Ctrl-\\ Ctrl-n leaves Terminal mode."),
+                            EditorStyles.toolbarButton, GUILayout.Width(62)))
+                        TerminalPane.Toggle();
+                }
 
                 using (new EditorGUI.DisabledScope(_state != SessionState.Attached || !_preview.IsMarkdown))
                 {
