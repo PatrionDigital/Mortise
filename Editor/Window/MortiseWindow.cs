@@ -7,6 +7,8 @@ namespace PatrionDigital.Mortise.Editor
     public class MortiseWindow : EditorWindow
     {
         private const float HeaderHeight = 22f;
+        /// <summary>Shown above the reason when the session has failed outright, not merely stopped.</summary>
+        internal const string FailedFace = "(╯°□°）╯︵ ┻━┻";
         private MortiseView _view;
         private SettingsPanel _settings;
         private Vector2 _settingsScroll;
@@ -14,6 +16,9 @@ namespace PatrionDigital.Mortise.Editor
         private bool? _pendingSettingsOpen;
         private SessionState _state;
         private string _status;
+        private string _mode = "normal";
+        private BufferTabs _tabs;
+        private bool _tabsVisible;
         private MarkdownPreview _preview;
         private MarkdownView _markdown;
         // Survives a domain reload with the window; the preview object does not.
@@ -24,7 +29,7 @@ namespace PatrionDigital.Mortise.Editor
         public static MortiseWindow Open()
         {
             var w = GetWindow<MortiseWindow>("Mortise");
-            w.minSize = new Vector2(400, 240);
+            w.minSize = new Vector2(520, 240);
             return w;
         }
 
@@ -49,6 +54,8 @@ namespace PatrionDigital.Mortise.Editor
             _settings.OnAttach();
             _settingsOpen = MortiseSettings.SettingsOpen;
             NvimSession.Changed += Repaint;
+            _tabs = new BufferTabs();
+            _tabs.Changed += Repaint;
             _preview = new MarkdownPreview();
             _markdown = new MarkdownView(HeaderHeight) { LinkClicked = link => _preview.Open(link) };
             _preview.Set(_previewOn);
@@ -72,7 +79,11 @@ namespace PatrionDigital.Mortise.Editor
         }
 
         // About ten times a second, and only while the window exists.
-        private void OnInspectorUpdate() => _preview?.Poll();
+        private void OnInspectorUpdate()
+        {
+            _preview?.Poll();
+            _tabs?.Poll();
+        }
 
         private void OnPreviewState()
         {
@@ -93,12 +104,24 @@ namespace PatrionDigital.Mortise.Editor
             {
                 _state = NvimSession.State;
                 _status = NvimSession.Status;
+                _mode = NvimSession.Grid.CurrentMode.Name;
                 _settingsOpen = _pendingSettingsOpen ?? _settingsOpen;
                 _pendingSettingsOpen = null;
             }
 
             DrawHeader();
-            var body = new Rect(0, HeaderHeight, position.width, position.height - HeaderHeight);
+            if (Event.current.type == EventType.Layout)
+            {
+                _tabsVisible = _state == SessionState.Attached && !_settingsOpen && _tabs.Tabs.Count > 0;
+                _markdown.Root.style.top = HeaderHeight + (_tabsVisible ? BufferTabs.Height : 0f);
+            }
+            float top = HeaderHeight;
+            if (_tabsVisible)
+            {
+                _tabs.Draw(new Rect(0, top, position.width, BufferTabs.Height));
+                top += BufferTabs.Height;
+            }
+            var body = new Rect(0, top, position.width, position.height - top);
 
             if (Event.current.type == EventType.Layout)
             {
@@ -125,6 +148,7 @@ namespace PatrionDigital.Mortise.Editor
             {
                 GUILayout.BeginArea(body);
                 GUILayout.FlexibleSpace();
+                if (_state == SessionState.Failed) GUILayout.Label(FailedFace, EditorStyles.largeLabel);
                 GUILayout.Label(_status, EditorStyles.wordWrappedLabel);
                 if (GUILayout.Button("Start", GUILayout.Width(80))) NvimSession.Ensure(_view.LastSize.cols, _view.LastSize.rows);
                 GUILayout.FlexibleSpace();
@@ -140,8 +164,17 @@ namespace PatrionDigital.Mortise.Editor
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar, GUILayout.Height(HeaderHeight)))
             {
                 FileMenu.DrawButton(_state == SessionState.Attached);
+                // Disabled under the preview: it is read-only, and a mode change nobody can see is a trap.
+                if (_state == SessionState.Attached) ModeIndicator.DrawButton(_mode, !_previewShowing && !_settingsOpen);
                 GUILayout.Label(_state + " · " + _status, EditorStyles.miniLabel);
                 GUILayout.FlexibleSpace();
+
+                using (new EditorGUI.DisabledScope(_state != SessionState.Attached || _previewShowing || _settingsOpen))
+                {
+                    if (GUILayout.Button(new GUIContent("Terminal", "Show or hide a shell in a split at the bottom (Neovim's :terminal). Ctrl-\\ Ctrl-n leaves Terminal mode."),
+                            EditorStyles.toolbarButton, GUILayout.Width(62)))
+                        TerminalPane.Toggle();
+                }
 
                 using (new EditorGUI.DisabledScope(_state != SessionState.Attached || !_preview.IsMarkdown))
                 {
