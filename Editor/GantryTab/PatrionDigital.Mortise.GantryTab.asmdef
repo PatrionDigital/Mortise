@@ -1,0 +1,16 @@
+{
+    "name": "PatrionDigital.Mortise.GantryTab",
+    "rootNamespace": "PatrionDigital.Mortise.GantryTab",
+    "references": [ "PatrionDigital.Mortise.Editor", "PatrionDigital.Gantry.Editor", "PatrionDigital.Gantry" ],
+    "includePlatforms": [ "Editor" ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [ "MORTISE_HAS_GANTRY" ],
+    "versionDefines": [
+        { "name": "com.patriondigital.gantry", "expression": "0.3.0", "define": "MORTISE_HAS_GANTRY" }
+    ],
+    "noEngineReferences": false
+}

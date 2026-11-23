@@ -4,3 +4,6 @@ Tests/Editor/Fixtures/*.local.*
 .remember/
 .DS_Store
 *.swp
+
+# SDD scratch workspace (ledger, briefs, review packages)
+.superpowers/

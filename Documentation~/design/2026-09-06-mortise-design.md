@@ -2,7 +2,8 @@
 
 **Date:** 2026-09-06
 **Written as:** Mortise (first design; the package has had no other name)
-**Status:** **Approved, unbuilt.** Plan at `plans/2026-09-06-mortise-v1.md`.
+**Status:** **Shipped** in PR #1 (2026-09-06), 0 → 101 tests. Built as designed, with the
+changes the build forced — see "What the build changed" at the end.
 **Supersedes:** the shell-script bridge described in the handoff brief this design was
 written from (an empty `~/.local/bin/unity-nvim.sh` and an unadded `unitydev` shell
 function). Its socket-naming contract is kept; its terminal-spawning is replaced by the
@@ -104,8 +105,10 @@ by `Process.GetProcessById`, which on the Editor's Mono reports a killed process
 indefinitely (Gantry `ProcessRecord.cs`).
 
 **Domain reloads.** `AssemblyReloadEvents.beforeAssemblyReload` closes the socket, which
-detaches this UI from the server; nothing else happens to the server. An
-`[InitializeOnLoadMethod]` reconnects and re-attaches with the current size, and Neovim
+detaches this UI from the server; nothing else happens to the server. Reconnecting is not
+driven by `[InitializeOnLoadMethod]` — nothing spawns nvim on Editor launch without a host
+open. Instead, the window's `OnEnable` (and the Gantry tab's `OnAttach`) calls `Ensure` on
+the shared session, which reconnects and re-attaches with the current size, and Neovim
 redraws the whole grid on attach. No `SessionState` is needed: the socket path is derived,
 the pid record is on disk, and the grid is rebuilt from the server. This is deliberately
 simpler than Gantry, whose turns are one-shot and whose transcript lives only in the
@@ -225,8 +228,9 @@ that calls `rpcnotify(<mortise channel>, 'mortise_written', expand('<afile>:p'))
 notification the drain calls `AssetDatabase.Refresh()`, which is what saving in VS Code or
 Rider causes through Unity's focus-driven refresh. The compile and domain reload that
 follow do not touch the server. The autocmd lives in an augroup named for the channel id and
-is cleared on detach, so a server outliving several Editor sessions does not accumulate
-dead autocmds.
+is cleared on every attach (not on detach — a crashed Editor never detaches), so a server
+outliving several Editor sessions does not accumulate dead autocmds for channels that are
+gone.
 
 ### Optional Gantry tab
 
@@ -426,3 +430,71 @@ Layers, from cheapest to most honest:
 Markdown mode (a later design), a Neovim configuration shipped by the package, Windows and
 Linux terminal spawning, and any change to Gantry. If Gantry later wants to share the
 process files, that is a Gantry design.
+
+
+## What the build changed
+
+Built as designed. Nothing here reopens a decision; each item is a detail the design left
+unresolved or stated imprecisely, settled by the code and its tests.
+
+**Attach means "the first redraw arrived."** `nvim_ui_attach` is fire-and-forget — its
+response proves the request was accepted, nothing about whether Neovim has drawn anything
+yet. The session stays in `Connecting` after sending it until the grid actually has
+dimensions, i.e. until Neovim's first `flush`, bounded by the same 15s deadline used for
+the initial connect. Worst case, from `Ensure` to `Failed`, is 30s (15s to connect, 15s to
+see a redraw) rather than the design's implied single bound.
+
+**Reconnection after a domain reload is driven by the host, not `[InitializeOnLoadMethod]`.**
+The design's "Domain reloads" paragraph said an `[InitializeOnLoadMethod]` reconnects and
+re-attaches. It doesn't: `NvimSession.Boot()` (itself `[InitializeOnLoadMethod]`) only wires
+up `EditorApplication.update` and the reload/quit hooks — it does not call `Ensure`.
+Reconnection is driven by the window's `OnEnable` and the Gantry tab's `OnAttach`, both of
+which call `Ensure` on the shared session. The practical effect: nothing spawns or
+reconnects to nvim on Editor launch unless a Mortise host (the window or the Gantry tab) is
+actually open. The design text is corrected above to match.
+
+**The `BufWritePost` hook's augroups are cleared on every attach, not on detach.** The
+design's "Refresh on write" paragraph said the augroup is cleared on detach. It isn't — a
+crashed Editor never runs `Detach`, so a detach-time clear would leave the previous
+session's augroup behind forever. The write-hook Lua instead deletes every
+`MortiseChan*` augroup it can find before creating its own, each time `nvim_ui_attach` is
+sent. The design text is corrected above to match.
+
+**The reconnect ladder, precisely.** The design described automatic reconnection in
+general terms; the built ladder is 1s / 2s / 4s delays, then `Stopped` with the message
+"gave up reconnecting; press Start". A disconnect that happens while still `Connecting`
+(not yet `Attached`) is detected and folded into the same ladder rather than left to hang.
+Every fire-and-forget request (`nvim_input`, `nvim_ui_try_resize`, the write-hook
+installation, and the rest) logs its fault, if any, as `[Mortise] <method>: …` — the one
+place those errors can surface, since nothing awaits them.
+
+**Debug-mode and Terminal UI launches queue their reports.** Both affordances launch
+`osascript` asynchronously and report success or failure back into the window. Two
+launches can be in flight at once — a double-click on "Terminal UI", or Debug mode's tail
+plus a manual click — so `DebugTerminal` queues reports (`ConcurrentQueue`) rather than
+keeping one slot, and drains them in order on `EditorApplication.update` so every launch's
+outcome is reported, not just the last one to land.
+
+**The socket spike is plan task 4, not task 1.** The design's Testing section says the
+Unix-domain-socket feasibility test "is task 1"; its own Decisions section (under
+"Feasibility risk, spiked first") already says task 4, after the codec the round-trip test
+needs. The plan built it as task 4. `UnixDomainSocketEndPoint` works on the Editor's Mono
+without the `--listen 127.0.0.1:<port>` fallback ever being needed.
+
+**The Gantry tab reserves its own rect.** Gantry's `DrawActiveTabBody` calls `Draw(default)`
+— the rect argument carries nothing — so `MortiseGantryTab` reserves its own layout space
+with `GUILayoutUtility.GetRect`, caching the Repaint-pass rect for reuse on other passes
+the same way `MortiseView` itself splits Layout-snapshot from Repaint-draw. It also
+reimplements `RepaintAll` locally (`Resources.FindObjectsOfTypeAll<GantryWindow>()`)
+because Gantry's own `GantryWindow.RepaintAll` is internal and Gantry's
+`InternalsVisibleTo` does not extend to this assembly. And it does not use Gantry's scroll
+idiom — the tab's content is one `MortiseView`, not a list that needs one.
+
+**`Installations.Path` is the resolved `nvim` binary, matched by file name.**
+`MortiseCodeEditor.Installations` returns `ProcessRunner.ResolveExecutable("nvim")` as the
+installation path, and `TryGetInstallationForPath`/`IsMortisePath` recognise a stored path
+by exact match *or* by `Path.GetFileName(editorPath) == "nvim"`. The file-name fallback is
+what keeps the External Script Editor selection intact across a Homebrew prefix change (an
+Apple Silicon reinstall, an Intel machine) that moves the resolved path but not the binary
+name — the design specified a "stable marker string" without saying what it was; this is
+what it is.

@@ -10,7 +10,7 @@ file, or reaches a build.
 
 | Design | Date | Status |
 |--------|------|--------|
-| [Mortise — Neovim inside the Unity Editor](design/2026-09-06-mortise-design.md) | 2026-09-06 | **Approved, unbuilt** — plan at [plans/2026-09-06-mortise-v1.md](plans/2026-09-06-mortise-v1.md) |
+| [Mortise — Neovim inside the Unity Editor](design/2026-09-06-mortise-design.md) | 2026-09-06 | **Shipped** in PR #1 (2026-09-06), 0 → 101 tests |
 
 ## House rules for this folder
 
