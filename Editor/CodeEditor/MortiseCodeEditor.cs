@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Unity.CodeEditor;
 using UnityEditor;
 
@@ -58,8 +60,36 @@ namespace PatrionDigital.Mortise.Editor
 
         public void SyncAll() { }
 
+        /// <summary>
+        /// Text files Mortise claims. Unity offers every asset double-click to the External
+        /// Script Editor first and opens the asset itself only when we return false, so a
+        /// scene, prefab or material must be refused here or it lands in Neovim.
+        /// </summary>
+        internal static readonly HashSet<string> TextExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "cs", "shader", "compute", "cginc", "hlsl", "glslinc", "template", "raytrace",
+            "json", "rsp", "asmdef", "asmref", "uxml", "uss", "xml", "xaml", "tt", "t4", "ttinclude",
+            "md", "markdown", "txt", "ink", "lua", "vim", "yml", "yaml", "toml", "ini", "cfg", "csv", "tsv",
+            "sh", "py", "js", "ts", "html", "css", "editorconfig", "gitignore", "gitattributes",
+        };
+
+        internal static bool Handles(string path, IEnumerable<string> extraExtensions)
+        {
+            if (string.IsNullOrEmpty(path)) return true;
+            var ext = Path.GetExtension(path).TrimStart('.');
+            if (ext.Length == 0) return false;
+            if (TextExtensions.Contains(ext)) return true;
+            return extraExtensions != null && extraExtensions.Any(e => string.Equals(e?.TrimStart('.'), ext, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // Project Settings → Editor → "Additional extensions to include" (and Unity's own list).
+        static IEnumerable<string> ProjectExtensions() =>
+            (EditorSettings.projectGenerationUserExtensions ?? Array.Empty<string>())
+                .Concat(EditorSettings.projectGenerationBuiltinExtensions ?? Array.Empty<string>());
+
         public bool OpenProject(string path, int line, int column)
         {
+            if (!Handles(path, ProjectExtensions())) return false;
             if (string.IsNullOrEmpty(path)) { OpenHandler(null, 0, 0); return true; }
             OpenHandler(path, Math.Max(1, line), Math.Max(1, column));
             return true;

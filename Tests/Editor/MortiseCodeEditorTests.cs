@@ -41,6 +41,32 @@ namespace PatrionDigital.Mortise.Tests
             finally { MortiseCodeEditor.OpenHandler = previous; }
         }
 
+        [Test] public void UnityAssetsAreRefusedSoUnityOpensThemItself()
+        {
+            var editor = new MortiseCodeEditor();
+            var calls = 0;
+            var previous = MortiseCodeEditor.OpenHandler;
+            MortiseCodeEditor.OpenHandler = (p, l, c) => calls++;
+            try
+            {
+                foreach (var asset in new[] { "/x/Main.unity", "/x/Hero.prefab", "/x/Rock.mat", "/x/Data.asset", "/x/Run.anim", "/x/Hero.controller", "/x/Tex.png", "/x/Makefile" })
+                    Assert.IsFalse(editor.OpenProject(asset, 1, 1), asset);
+                Assert.AreEqual(0, calls, "nothing reached the window");
+            }
+            finally { MortiseCodeEditor.OpenHandler = previous; }
+        }
+
+        [Test] public void TextFilesAndProjectExtensionsAreClaimed()
+        {
+            Assert.IsTrue(MortiseCodeEditor.Handles("/x/Foo.cs", null));
+            Assert.IsTrue(MortiseCodeEditor.Handles("/x/README.MD", null), "case-insensitive");
+            Assert.IsTrue(MortiseCodeEditor.Handles("/x/Lit.shader", null));
+            Assert.IsTrue(MortiseCodeEditor.Handles("", null), "empty path opens the window");
+            Assert.IsFalse(MortiseCodeEditor.Handles("/x/story.storylet", null));
+            Assert.IsTrue(MortiseCodeEditor.Handles("/x/story.storylet", new[] { "storylet" }), "Additional extensions to include");
+            Assert.IsTrue(MortiseCodeEditor.Handles("/x/story.storylet", new[] { ".storylet" }), "leading dot tolerated");
+        }
+
         [Test] public void SyncIsANoOpAndOnGuiCannotThrow()
         {
             var editor = new MortiseCodeEditor();
