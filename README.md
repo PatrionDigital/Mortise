@@ -45,7 +45,7 @@ In the target project's `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.patriondigital.mortise": "https://github.com/PatrionDigital/Mortise.git#v0.4.0"
+    "com.patriondigital.mortise": "https://github.com/PatrionDigital/Mortise.git#v0.4.1"
   }
 }
 ```

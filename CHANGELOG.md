@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.1] — 2026-12-19
+
+216 EditMode tests, 0 failures.
+
+### Fixed
+- **Scenes, prefabs and other assets open in Unity again.** Unity offers every asset
+  double-click to the External Script Editor first, and Mortise accepted all of them, so
+  a `.unity` scene opened in Neovim instead of the Scene view. Mortise now opens only text
+  files (scripts, shaders, JSON, asmdef, UXML/USS, Markdown, Ink, YAML, plain text and
+  similar) plus any extension in Project Settings → Editor → "Additional extensions to
+  include", and hands everything else back to Unity.
+
 ## [0.4.0] — 2026-11-23
 
 214 EditMode tests, 0 failures.
